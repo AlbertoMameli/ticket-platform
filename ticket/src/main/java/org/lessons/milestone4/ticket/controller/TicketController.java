@@ -12,7 +12,6 @@ import org.lessons.milestone4.ticket.repository.StatoRepository;
 import org.lessons.milestone4.ticket.repository.TicketRepository;
 import org.lessons.milestone4.ticket.repository.UserRepository;
 import org.lessons.milestone4.ticket.security.DatabaseUserDetails;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -39,17 +38,22 @@ import java.util.Optional;
 @Controller
 @RequestMapping("/tickets")
 public class TicketController {
-// ! field injection
-    @Autowired
-    private TicketRepository ticketRepository;
-    @Autowired
-    private UserRepository userRepository;
-    @Autowired
-    private NotaRepository notaRepository;
-    @Autowired
-    private CategoriaRepository categoriaRepository;
-    @Autowired
-    private StatoRepository statoRepository;
+
+    private final TicketRepository ticketRepository;
+    private final UserRepository userRepository;
+    private final NotaRepository notaRepository;
+    private final CategoriaRepository categoriaRepository;
+    private final StatoRepository statoRepository;
+
+    public TicketController(TicketRepository ticketRepository, UserRepository userRepository,
+            NotaRepository notaRepository, CategoriaRepository categoriaRepository,
+            StatoRepository statoRepository) {
+        this.ticketRepository = ticketRepository;
+        this.userRepository = userRepository;
+        this.notaRepository = notaRepository;
+        this.categoriaRepository = categoriaRepository;
+        this.statoRepository = statoRepository;
+    }
 
     @GetMapping
     public String index(Model model, Authentication authentication,
@@ -149,7 +153,7 @@ public class TicketController {
 
         Optional<Categoria> optionalCategoria = categoriaRepository.findById(categoriaId);
         Optional<User> optionalOperatore = userRepository.findById(operatoreId);
-        Optional<Stato> optionalStato = statoRepository.findByValore("Da fare");
+        Optional<Stato> optionalStato = statoRepository.findByValore(Stato.DA_FARE);
 
         if (optionalCategoria.isEmpty() || optionalOperatore.isEmpty() || optionalStato.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Dati non validi per la creazione del ticket.");
@@ -193,21 +197,30 @@ public class TicketController {
         }
         Ticket ticketToUpdate = optionalTicket.get();
 
-
-        // Validazione
-        if (formTicket.getDescrizione().trim().isEmpty())
+        // Validazione: prima gli errori già raccolti da @Valid, poi i controlli
+        // manuali. La descrizione viene controllata in modo null-safe: il vecchio
+        // codice chiamava trim() prima di hasErrors() e andava in NPE con
+        // descrizione nulla (500 invece dell'errore di validazione).
+        if (bindingResult.hasErrors()) {
+            return ritornaAllaEditConErrori(model, formTicket, ticketToUpdate);
+        }
+        if (formTicket.getDescrizione() == null || formTicket.getDescrizione().trim().isEmpty()) {
             bindingResult.addError(new FieldError("ticket", "descrizione", "La descrizione è obbligatoria"));
+        }
+        // Come in store(): categoria e operatore sono obbligatori e non possono
+        // essere nulli, altrimenti findById(null) lancia un'eccezione (500).
+        if (categoriaId == null) {
+            bindingResult.addError(new FieldError("ticket", "categoria", "La categoria è obbligatoria"));
+        }
+        if (operatoreId == null) {
+            bindingResult.addError(new FieldError("ticket", "operatore", "L'operatore è obbligatorio"));
+        }
+        if (bindingResult.hasErrors()) {
+            return ritornaAllaEditConErrori(model, formTicket, ticketToUpdate);
+        }
 
         if (!ciSonoOperatoriDisponibili()) {
             bindingResult.reject("operatoreIndisponibile", "Nessun operatore disponibile per l'assegnazione.");
-            model.addAttribute("users", getUtentiAssegnabiliDisponibili());
-            model.addAttribute("categorie", categoriaRepository.findAll());
-            return "tickets/edit";
-        }
-        if (bindingResult.hasErrors()) {
-            formTicket.setCategoria(ticketToUpdate.getCategoria());
-            formTicket.setOperatore(ticketToUpdate.getOperatore());
-            formTicket.setStato(ticketToUpdate.getStato()); // Mantieni lo stato originale
             model.addAttribute("users", getUtentiAssegnabiliDisponibili());
             model.addAttribute("categorie", categoriaRepository.findAll());
             return "tickets/edit";
@@ -271,6 +284,16 @@ public class TicketController {
         return "redirect:/tickets";
     }
 
+    /** Ritorna al form di modifica mostrando gli errori, mantenendo i valori originali. */
+    private String ritornaAllaEditConErrori(Model model, Ticket formTicket, Ticket ticketToUpdate) {
+        formTicket.setCategoria(ticketToUpdate.getCategoria());
+        formTicket.setOperatore(ticketToUpdate.getOperatore());
+        formTicket.setStato(ticketToUpdate.getStato()); // Mantieni lo stato originale
+        model.addAttribute("users", getUtentiAssegnabiliDisponibili());
+        model.addAttribute("categorie", categoriaRepository.findAll());
+        return "tickets/edit";
+    }
+
     // --- METODI DI SUPPORTO ---
 //1
     private boolean ciSonoOperatoriDisponibili() {
@@ -278,7 +301,9 @@ public class TicketController {
     }
 //2
     private void operatoreOAdmin(Ticket ticket, Authentication authentication) {
-        DatabaseUserDetails userDetails = (DatabaseUserDetails) authentication.getPrincipal();
+        if (!(authentication.getPrincipal() instanceof DatabaseUserDetails userDetails)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Accesso negato");
+        }
         boolean isAdmin = false;
         for (GrantedAuthority ruolo : authentication.getAuthorities()) {
             if (ruolo.getAuthority().equals("ADMIN")) {

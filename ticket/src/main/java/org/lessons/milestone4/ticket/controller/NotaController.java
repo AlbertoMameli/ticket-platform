@@ -6,7 +6,7 @@ import org.lessons.milestone4.ticket.model.User;
 import org.lessons.milestone4.ticket.repository.NotaRepository;
 import org.lessons.milestone4.ticket.repository.TicketRepository;
 import org.lessons.milestone4.ticket.repository.UserRepository;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.lessons.milestone4.ticket.security.DatabaseUserDetails;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -29,18 +29,22 @@ import java.util.Optional;
 public class NotaController {
 
     // Mi preparo i miei "attrezzi" per parlare con il database.
-    @Autowired
-    private NotaRepository notaRepository;
-    @Autowired
-    private TicketRepository ticketRepository;
-    @Autowired
-    private UserRepository userRepository;
+    private final NotaRepository notaRepository;
+    private final TicketRepository ticketRepository;
+    private final UserRepository userRepository;
+
+    public NotaController(NotaRepository notaRepository, TicketRepository ticketRepository,
+            UserRepository userRepository) {
+        this.notaRepository = notaRepository;
+        this.ticketRepository = ticketRepository;
+        this.userRepository = userRepository;
+    }
 
     @PostMapping("/tickets/{ticketId}/note")
     public String store(@PathVariable Integer ticketId, @RequestParam("testo") String testoNota,
             Authentication authentication, RedirectAttributes redirectAttributes) {
 
-        //  Trovo il ticket a cui associare la nota 
+        //  Trovo il ticket a cui associare la nota
         Optional<Ticket> optionalTicket = ticketRepository.findById(ticketId);
         if (optionalTicket.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ticket non trovato");
@@ -78,7 +82,7 @@ public class NotaController {
     }
 
     @GetMapping("/note/{id}/edit")
-    public String edit(@PathVariable Integer id, Model model) {
+    public String edit(@PathVariable Integer id, Model model, Authentication authentication) {
         // Cerco la nota da modificare nel database.
         Optional<Nota> optionalNota = notaRepository.findById(id);
         if (optionalNota.isEmpty()) {
@@ -87,14 +91,18 @@ public class NotaController {
         }
         Nota nota = optionalNota.get();
 
+        // Solo l'autore della nota o un ADMIN possono modificarla: prima
+        // chiunque fosse loggato poteva farlo indovinando l'id.
+        verificaPermessoNota(nota, authentication);
+
         // Passo la nota al model, così il form sarà pre-compilato.
         model.addAttribute("nota", nota);
         return "note/edit"; // Mostro la pagina di modifica.
     }
 
-    @PostMapping("/note/{id}") 
+    @PostMapping("/note/{id}")
     public String update(@PathVariable Integer id, @ModelAttribute("nota") Nota formNota,
-            BindingResult bindingResult) {
+            BindingResult bindingResult, Authentication authentication) {
 
         // Cerco la versione "reale" della nota nel database.
         Optional<Nota> optionalNota = notaRepository.findById(id);
@@ -102,6 +110,8 @@ public class NotaController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Nota da aggiornare non trovata");
         }
         Nota notaDaAggiornare = optionalNota.get();
+
+        verificaPermessoNota(notaDaAggiornare, authentication);
 
         // Faccio la validazione del testo.
         if (formNota.getTesto() == null || formNota.getTesto().trim().isEmpty()) {
@@ -126,7 +136,7 @@ public class NotaController {
     }
 
     @PostMapping("/note/{id}/delete")
-    public String delete(@PathVariable Integer id) {
+    public String delete(@PathVariable Integer id, Authentication authentication) {
 
         Optional<Nota> optionalNota = notaRepository.findById(id);
         if (optionalNota.isEmpty()) {
@@ -134,11 +144,35 @@ public class NotaController {
         }
         Nota nota = optionalNota.get();
 
+        verificaPermessoNota(nota, authentication);
+
         Integer ticketId = nota.getTicket().getId();
 
         // Cancello la nota.
         notaRepository.deleteById(id);
 
         return "redirect:/tickets/" + ticketId;
+    }
+
+    /**
+     * Una nota può essere modificata o cancellata solo dal suo autore o da un
+     * ADMIN. Gli altri utenti ricevono 403. Il template mostra il link solo
+     * agli admin, ma il controllo vero deve stare qui, lato server.
+     */
+    private void verificaPermessoNota(Nota nota, Authentication authentication) {
+        if (authentication == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Accesso negato");
+        }
+        boolean isAdmin = authentication.getAuthorities().stream()
+                .anyMatch(ruolo -> ruolo.getAuthority().equals("ADMIN"));
+        if (isAdmin) {
+            return;
+        }
+        if (authentication.getPrincipal() instanceof DatabaseUserDetails userDetails
+                && nota.getAutore() != null
+                && nota.getAutore().getId().equals(userDetails.getId())) {
+            return;
+        }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Non puoi modificare le note di altri utenti");
     }
 }
