@@ -16,7 +16,7 @@
                     Cerca <i class="fas fa-search"></i> </button>
             </div>
 
-            <div th:if="*{tickets.isEmpty()}" class="alert alert-info mt-5">
+            <div th:if="${tickets.isEmpty()}" class="alert alert-info mt-5">
                 <span>Nessun ticket trovato.</span>
             </div>
         </form>

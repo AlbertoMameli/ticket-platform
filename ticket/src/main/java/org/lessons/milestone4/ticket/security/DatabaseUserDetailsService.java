@@ -4,7 +4,6 @@ import java.util.Optional;
 
 import org.lessons.milestone4.ticket.model.User;
 import org.lessons.milestone4.ticket.repository.UserRepository;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -15,8 +14,11 @@ public class DatabaseUserDetailsService implements UserDetailsService  {// inter
     //load by username che è nell'interfaccia userdetailsservice..
 //questa è la nostra classe che controlla chi fa l'accesso e lo verifica tramite findbyemail, se trova l'utente lo salva come new databaseuserdetails, 
 //altrimenti  username not found
-    @Autowired
-    private UserRepository userRepository;
+    private final UserRepository userRepository;
+
+    public DatabaseUserDetailsService(UserRepository userRepository) {
+        this.userRepository = userRepository;
+    }
 
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {

@@ -1,10 +1,10 @@
 package org.lessons.milestone4.ticket.controller;
 
+import org.lessons.milestone4.ticket.model.Stato;
 import org.lessons.milestone4.ticket.model.Ticket;
 import org.lessons.milestone4.ticket.model.User;
 import org.lessons.milestone4.ticket.repository.TicketRepository;
 import org.lessons.milestone4.ticket.repository.UserRepository;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -22,10 +22,13 @@ import java.util.Optional;
 @RequestMapping("/users")
 public class UserController {
 
-    @Autowired
-    private UserRepository userRepository;
-    @Autowired
-    private TicketRepository ticketRepository;
+    private final UserRepository userRepository;
+    private final TicketRepository ticketRepository;
+
+    public UserController(UserRepository userRepository, TicketRepository ticketRepository) {
+        this.userRepository = userRepository;
+        this.ticketRepository = ticketRepository;
+    }
 
     @GetMapping
     @PreAuthorize("hasAuthority('ADMIN')")
@@ -67,7 +70,7 @@ public class UserController {
         model.addAttribute("utente", utente);
 
         // Controlla se l'utente ha ticket non completati USANDO L'ID CORRETTO
-        Integer ticketAperti = ticketRepository.countByOperatoreIdAndStato_ValoreNot(utente.getId(), "COMPLETATO");
+        Integer ticketAperti = ticketRepository.countByOperatoreIdAndStato_ValoreNot(utente.getId(), Stato.COMPLETATO);
 
         // Passa un booleano al template
         model.addAttribute("haTicketAperti", ticketAperti > 0);
@@ -87,13 +90,13 @@ public class UserController {
         User userDaSalvare = userOpt.get();
 
         if (!formUtente.isDisponibile()) {
-            List<String> statiAttivi = List.of("Da fare", "In corso");
+            List<String> statiAttivi = List.of(Stato.DA_FARE, Stato.IN_CORSO);
             int ticketAttivi = ticketRepository.countByOperatoreIdAndStato_ValoreIn(userDaSalvare.getId(), statiAttivi);
 
             if (ticketAttivi > 0) {
                 redirectAttributes.addFlashAttribute("errorMessage",
                         "Non puoi impostare lo stato su 'Non disponibile' perché hai " + ticketAttivi
-                                + " ticket attivi ('Da fare' o 'In corso').");
+                                + " ticket attivi ('" + Stato.DA_FARE + "' o '" + Stato.IN_CORSO + "').");
                 return "redirect:/users/edit";
             }
         }

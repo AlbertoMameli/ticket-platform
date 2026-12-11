@@ -17,6 +17,11 @@ import jakarta.validation.constraints.NotBlank;
 @Table(name = "stati")
 public class Stato {
 
+    /** Unica fonte di verità per i valori di stato usati in tutta l'app. */
+    public static final String DA_FARE = "Da fare";
+    public static final String IN_CORSO = "In corso";
+    public static final String COMPLETATO = "COMPLETATO";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
